@@ -18,6 +18,7 @@ import io.github.dimasnurfauzi.invoicing.ai.exception.AiUnavailableException;
 import io.github.dimasnurfauzi.invoicing.ai.service.InvoiceDraftSchema;
 import java.time.Duration;
 import java.util.stream.Collectors;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
 /**
@@ -33,9 +34,15 @@ import org.springframework.stereotype.Component;
  *       try gets half of it.
  * </ul>
  *
- * The client is created only when an API key is configured.
+ * The client is created only when an API key is configured. Active when {@code app.ai.provider} is
+ * {@code claude} (the default); {@link OllamaInvoiceDraftModel} is the local alternative.
  */
 @Component
+@ConditionalOnProperty(
+    prefix = "app.ai",
+    name = "provider",
+    havingValue = "claude",
+    matchIfMissing = true)
 public class ClaudeInvoiceDraftModel implements InvoiceDraftModel {
 
   static final String FALLBACK_BETA = "server-side-fallback-2026-07-01";

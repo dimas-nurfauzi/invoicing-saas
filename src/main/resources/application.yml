@@ -25,8 +25,14 @@ app:
   overdue:
     cron: "${OVERDUE_CRON:0 5 0 * * *}"
     zone: ${OVERDUE_ZONE:Asia/Jakarta}
-  # AI invoice drafts (Claude API). Without ANTHROPIC_API_KEY the endpoint answers 503.
+  # AI invoice drafts. provider: claude (Claude API; without ANTHROPIC_API_KEY the endpoint
+  # answers 503) or ollama (a local model; nothing leaves the server).
   ai:
+    provider: ${AI_PROVIDER:claude}
+    ollama:
+      base-url: ${OLLAMA_BASE_URL:http://localhost:11434}
+      model: ${OLLAMA_MODEL:qwen2.5:1.5b}
+      num-ctx: ${OLLAMA_NUM_CTX:4096}
     api-key: ${ANTHROPIC_API_KEY:}
     model: ${AI_MODEL:claude-opus-5-5}
     effort: ${AI_EFFORT:low}

@@ -169,11 +169,13 @@ How it's implemented (Hibernate partitioned multi-tenancy):
   bodies.
 
 ### AI feature
-- Claude API output is untrusted: validate against the JSON schema, retry on
-  invalid output (bounded), then fail clearly.
+- Model output (Claude or Ollama) is untrusted: validate against the JSON schema,
+  retry on invalid output (bounded by attempts and by `app.ai.total-timeout`),
+  then fail clearly.
 - Extraction produces a draft response only; persisting requires an explicit
   user action through the normal invoice endpoint (same validation as manual).
-- API key via env var `ANTHROPIC_API_KEY`. Tests mock the client.
+- Provider via `AI_PROVIDER` (`claude` default, or `ollama`). Claude's API key via
+  env var `ANTHROPIC_API_KEY`. Tests never call a real model.
 
 How it's implemented (`ai/`):
 - `InvoiceDraftModel` is the port; `ClaudeInvoiceDraftModel` calls the beta
@@ -181,7 +183,11 @@ How it's implemented (`ai/`):
   `ai/invoice-draft.schema.json`), configurable effort and the server-side
   refusal fallback. Tests swap in `ScriptedInvoiceDraftModel` (registered as
   `@Primary` in `TestcontainersConfiguration`, so the shared context never calls
-  the API).
+  the API). `OllamaInvoiceDraftModel` calls a local Ollama `/api/chat` with the
+  same schema as `format` and temperature 0, using the JDK HTTP client (per-call
+  timeout, no extra dependency); its tests use a local fake HTTP server.
+- Every model call gets the time left of the draft's budget (`complete(...,
+  timeout)`); an implementation must not exceed it, including its own retries.
 - Keep the schema file to simple keywords (types, required,
   additionalProperties) so it is valid for structured outputs; put value rules
   in `InvoiceDraftValidator`, which reuses `InvoiceRequest.Line` constraints.
