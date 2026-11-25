@@ -82,12 +82,31 @@ class OllamaInvoiceDraftModelTests {
     assertThat(sent.path("messages").get(0).path("role").asText()).isEqualTo("system");
     assertThat(sent.path("messages").get(0).path("content").asText()).isEqualTo("system prompt");
     assertThat(sent.path("messages").get(1).path("content").asText()).isEqualTo("user prompt");
-    // The same schema file the validator uses, so Ollama constrains the output to that shape.
-    assertThat(sent.path("format")).isEqualTo(mapper.valueToTree(schema.asMap()));
+    // The shared schema, except that line amounts are numbers (see the class Javadoc).
+    JsonNode format = sent.path("format");
+    JsonNode lineFields = format.path("properties").path("lines").path("items").path("properties");
+    for (String field : OllamaInvoiceDraftModel.NUMERIC_LINE_FIELDS) {
+      assertThat(lineFields.path(field).path("type").asText()).as(field).isEqualTo("number");
+    }
+    assertThat(lineFields.path("description").path("type").asText()).isEqualTo("string");
+    assertThat(format.path("required"))
+        .isEqualTo(mapper.valueToTree(schema.asMap()).path("required"));
+    // The shared schema itself is untouched (Claude and the validator still use strings).
+    assertThat(
+            mapper
+                .valueToTree(schema.asMap())
+                .path("properties")
+                .path("lines")
+                .path("items")
+                .path("properties")
+                .path("quantity")
+                .path("type")
+                .asText())
+        .isEqualTo("string");
   }
 
   @Test
-  void returnsTheContentAndTokenCounts() {
+  void returnsTheContentAndTokenCounts() throws Exception {
     responseBody =
         """
         {"message": {"role": "assistant", "content": "{\\"lines\\": []}"}, "done_reason": "stop",
@@ -96,11 +115,44 @@ class OllamaInvoiceDraftModelTests {
 
     Reply reply = model().complete("s", "u", Duration.ofSeconds(5));
 
-    assertThat(reply.text()).isEqualTo("{\"lines\": []}");
+    // Same JSON (re-serialized after the number conversion, so whitespace may differ).
+    assertThat(mapper.readTree(reply.text())).isEqualTo(mapper.readTree("{\"lines\": []}"));
     assertThat(reply.inputTokens()).isEqualTo(412);
     assertThat(reply.outputTokens()).isEqualTo(96);
     assertThat(reply.truncated()).isFalse();
     assertThat(reply.refused()).isFalse();
+  }
+
+  @Test
+  void numericLineFieldsComeBackAsExactDecimalStrings() throws Exception {
+    // What a model returns with the numeric format: plain JSON numbers.
+    String content =
+        "{\"customerName\": \"PT X\", \"lines\": [{\"description\": \"a\", \"quantity\": 2,"
+            + " \"unitPrice\": 1250000000, \"discountPercent\": 12.5, \"taxRatePercent\": 0.1}]}";
+    responseBody =
+        mapper.writeValueAsString(
+            java.util.Map.of(
+                "message", java.util.Map.of("content", content), "done_reason", "stop"));
+
+    JsonNode line =
+        mapper
+            .readTree(model().complete("s", "u", Duration.ofSeconds(5)).text())
+            .path("lines")
+            .get(0);
+
+    assertThat(line.path("quantity").isTextual()).isTrue();
+    assertThat(line.path("quantity").asText()).isEqualTo("2");
+    assertThat(line.path("unitPrice").asText()).isEqualTo("1250000000");
+    assertThat(line.path("discountPercent").asText()).isEqualTo("12.5");
+    assertThat(line.path("taxRatePercent").asText()).isEqualTo("0.1");
+    assertThat(line.path("description").asText()).isEqualTo("a");
+  }
+
+  @Test
+  void textThatIsNotJsonIsPassedThroughForTheValidatorToReject() {
+    responseBody = "{\"message\": {\"content\": \"not json\"}, \"done_reason\": \"stop\"}";
+
+    assertThat(model().complete("s", "u", Duration.ofSeconds(5)).text()).isEqualTo("not json");
   }
 
   @Test
@@ -160,7 +212,7 @@ class OllamaInvoiceDraftModelTests {
     OllamaProperties props = new OllamaProperties("http://ollama:11434//", null, 0);
 
     assertThat(props.baseUrl()).isEqualTo("http://ollama:11434");
-    assertThat(props.model()).isEqualTo("qwen2.5:1.5b");
+    assertThat(props.model()).isEqualTo("qwen2.5:3b");
     assertThat(props.numCtx()).isEqualTo(4096);
   }
 }

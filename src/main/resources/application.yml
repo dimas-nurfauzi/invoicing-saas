@@ -31,7 +31,7 @@ app:
     provider: ${AI_PROVIDER:claude}
     ollama:
       base-url: ${OLLAMA_BASE_URL:http://localhost:11434}
-      model: ${OLLAMA_MODEL:qwen2.5:1.5b}
+      model: ${OLLAMA_MODEL:qwen2.5:3b}
       num-ctx: ${OLLAMA_NUM_CTX:4096}
     api-key: ${ANTHROPIC_API_KEY:}
     model: ${AI_MODEL:claude-opus-5-5}
