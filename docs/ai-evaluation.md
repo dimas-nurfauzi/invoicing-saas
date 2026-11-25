@@ -142,6 +142,25 @@ injection here but got the amount wrong anyway (250000 and 250000000).
 - **Dates should not be the model's arithmetic.** Have the model extract
   "due in N days" and let the code compute the date.
 
+## Spot check on the lab server
+
+The same build and model (`qwen2.5:3b`), deployed to the lab VM (4 vCPU, 5 GB,
+[server-from-scratch](https://github.com/dimas-nurfauzi/server-from-scratch)),
+called through the real API over HTTPS. All three drafts were valid on the
+first try (they all failed with 502 on `qwen2.5:1.5b` before this work):
+
+| Request | Draft | Right? |
+|---|---|---|
+| desain logo 1,5jt + revisi 2 jam @200rb, PPN 11% | 1.5 × 150000, 2 × 20000, tax 11 | no: magnitudes shifted |
+| 2 kamar @1,5jt, PPN 11% | 2 × 1500000, tax 11 | yes |
+| sewa sound system 3 hari @750rb, diskon 10% | 3 × 75000, discount 10 | no: 750rb read as 75000 |
+
+About 6 s per draft (20 s for the first, which loads the model), Ollama using
+2.2 GB of its 2.5 GB limit. Two lessons: the main risk really is the
+magnitude of amounts, and **the same model at temperature 0 gives different
+answers on different hardware** (the first request was scored differently on
+the laptop), so these numbers are estimates, not guarantees.
+
 ## Limits of this evaluation
 
 - 30 cases is small: one case is 3 percentage points. Good enough to catch
