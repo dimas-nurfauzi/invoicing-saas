@@ -31,8 +31,10 @@ app:
     model: ${AI_MODEL:claude-opus-5-5}
     effort: ${AI_EFFORT:low}
     max-tokens: 16000
+    # One model request / the whole draft (all attempts and SDK retries together).
     timeout: 60s
     max-attempts: 3
+    total-timeout: ${AI_TOTAL_TIMEOUT:90s}
   # First platform admin, created at startup if both are set. No default account.
   platform-admin:
     email: ${PLATFORM_ADMIN_EMAIL:}
@@ -52,6 +54,10 @@ logging:
     level: "%5p [req=%X{request_id:-} tenant=%X{tenant_id:-} user=%X{user_id:-}]"
 
 management:
+  # Actuator lives on its own port, which is never published or proxied: metrics stay inside the
+  # server (scraped over the internal network). See SecurityConfig.actuatorFilterChain.
+  server:
+    port: ${MANAGEMENT_PORT:8081}
   endpoints:
     web:
       exposure:
@@ -60,3 +66,5 @@ management:
     health:
       probes:
         enabled: true
+        # Liveness/readiness also on the main port, for load balancers and the reverse proxy.
+        add-additional-paths: true

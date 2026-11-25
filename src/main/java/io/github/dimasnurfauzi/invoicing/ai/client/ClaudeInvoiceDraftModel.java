@@ -3,6 +3,8 @@ package io.github.dimasnurfauzi.invoicing.ai.client;
 import com.anthropic.client.AnthropicClient;
 import com.anthropic.client.okhttp.AnthropicOkHttpClient;
 import com.anthropic.core.JsonValue;
+import com.anthropic.core.RequestOptions;
+import com.anthropic.core.Timeout;
 import com.anthropic.errors.AnthropicException;
 import com.anthropic.models.beta.messages.BetaJsonOutputFormat;
 import com.anthropic.models.beta.messages.BetaMessage;
@@ -14,6 +16,7 @@ import io.github.dimasnurfauzi.invoicing.ai.config.AiProperties;
 import io.github.dimasnurfauzi.invoicing.ai.exception.AiNotConfiguredException;
 import io.github.dimasnurfauzi.invoicing.ai.exception.AiUnavailableException;
 import io.github.dimasnurfauzi.invoicing.ai.service.InvoiceDraftSchema;
+import java.time.Duration;
 import java.util.stream.Collectors;
 import org.springframework.stereotype.Component;
 
@@ -26,7 +29,8 @@ import org.springframework.stereotype.Component;
  *   <li>effort from config (default {@code low}: a short extraction task);
  *   <li>server-side refusal fallback ({@code fallbacks: "default"}): if a safety classifier
  *       declines, the API retries on a fallback model before we see a refusal;
- *   <li>SDK retries 429/5xx/connection errors twice; request timeout from config.
+ *   <li>SDK retries 429/5xx/connection errors once; the caller's timeout covers both tries, so each
+ *       try gets half of it.
  * </ul>
  *
  * The client is created only when an API key is configured.
@@ -35,6 +39,9 @@ import org.springframework.stereotype.Component;
 public class ClaudeInvoiceDraftModel implements InvoiceDraftModel {
 
   static final String FALLBACK_BETA = "server-side-fallback-2026-07-01";
+
+  /** Retries the SDK does on its own (429, 5xx, connection errors). */
+  static final int SDK_RETRIES = 1;
 
   private final AiProperties props;
   private final BetaJsonOutputFormat format;
@@ -53,7 +60,7 @@ public class ClaudeInvoiceDraftModel implements InvoiceDraftModel {
             : AnthropicOkHttpClient.builder()
                 .apiKey(props.apiKey())
                 .timeout(props.timeout())
-                .maxRetries(2)
+                .maxRetries(SDK_RETRIES)
                 .build();
   }
 
@@ -63,12 +70,13 @@ public class ClaudeInvoiceDraftModel implements InvoiceDraftModel {
   }
 
   @Override
-  public Reply complete(String system, String user) {
+  public Reply complete(String system, String user, Duration timeout) {
     if (client == null) {
       throw new AiNotConfiguredException();
     }
     try {
-      BetaMessage message = client.beta().messages().create(params(system, user));
+      BetaMessage message =
+          client.beta().messages().create(params(system, user), requestOptions(timeout));
       String text =
           message.content().stream()
               .flatMap(block -> block.text().stream())
@@ -81,6 +89,12 @@ public class ClaudeInvoiceDraftModel implements InvoiceDraftModel {
     } catch (AnthropicException e) {
       throw new AiUnavailableException(e);
     }
+  }
+
+  /** The SDK timeout is per try, so split the caller's budget over the first try and retries. */
+  static RequestOptions requestOptions(Duration timeout) {
+    Duration perTry = timeout.dividedBy(SDK_RETRIES + 1);
+    return RequestOptions.builder().timeout(Timeout.builder().request(perTry).build()).build();
   }
 
   MessageCreateParams params(String system, String user) {

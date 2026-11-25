@@ -8,10 +8,12 @@ import io.github.dimasnurfauzi.invoicing.tenant.repository.TenantRepository;
 import java.util.UUID;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.SecretKeySpec;
+import org.springframework.boot.actuate.autoconfigure.web.server.ManagementPortType;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
+import org.springframework.core.env.Environment;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -34,11 +36,16 @@ import org.springframework.security.oauth2.server.resource.authentication.JwtAut
 import org.springframework.security.oauth2.server.resource.authentication.JwtGrantedAuthoritiesConverter;
 import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
+import org.springframework.security.web.util.matcher.OrRequestMatcher;
 
 /**
- * Stateless JWT security with two separate filter chains:
+ * Stateless JWT security with three separate filter chains:
  *
  * <ul>
+ *   <li>actuator endpoints: open on the management port ({@code management.server.port}), which is
+ *       never published or proxied, so only the internal network (e.g. Prometheus) reaches it. If
+ *       the management port is ever the main port again, everything but health is denied.
  *   <li>{@code /api/platform/**}: platform admin API. Accepts only platform tokens (scope=platform,
  *       role PLATFORM_ADMIN, no tenant_id). No tenant context.
  *   <li>everything else: tenant API. Accepts only tenant tokens (tenant_id required, no scope).
@@ -52,6 +59,31 @@ import org.springframework.security.web.SecurityFilterChain;
 @EnableMethodSecurity
 @EnableConfigurationProperties(JwtProperties.class)
 public class SecurityConfig {
+
+  @Bean
+  @Order(0)
+  SecurityFilterChain actuatorFilterChain(HttpSecurity http, Environment environment)
+      throws Exception {
+    // Plain path matchers: Boot's EndpointRequest doesn't match requests served by the separate
+    // management server. On the main port nothing is mapped under /actuator, so it answers 404.
+    PathPatternRequestMatcher.Builder paths = PathPatternRequestMatcher.withDefaults();
+    boolean ownPort = ManagementPortType.get(environment) == ManagementPortType.DIFFERENT;
+    stateless(http)
+        .securityMatcher(
+            new OrRequestMatcher(paths.matcher("/actuator"), paths.matcher("/actuator/**")))
+        .authorizeHttpRequests(auth -> {
+          if (ownPort) {
+            auth.anyRequest().permitAll();
+          } else {
+            auth.requestMatchers(
+                    paths.matcher("/actuator/health"), paths.matcher("/actuator/health/**"))
+                .permitAll()
+                .anyRequest()
+                .denyAll();
+          }
+        });
+    return http.build();
+  }
 
   @Bean
   @Order(1)
@@ -78,7 +110,8 @@ public class SecurityConfig {
         .authorizeHttpRequests(auth ->
             auth.requestMatchers(HttpMethod.POST, "/api/tenants", "/api/auth/login")
                 .permitAll()
-                .requestMatchers(HttpMethod.GET, "/actuator/health", "/actuator/health/**")
+                // Liveness/readiness probes on the main port (health.probes.add-additional-paths).
+                .requestMatchers(HttpMethod.GET, "/livez", "/readyz")
                 .permitAll()
                 // API docs; switched off entirely with SPRINGDOC_ENABLED=false (then 404).
                 .requestMatchers(

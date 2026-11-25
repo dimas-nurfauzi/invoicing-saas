@@ -1,5 +1,7 @@
 package io.github.dimasnurfauzi.invoicing.ai.client;
 
+import java.time.Duration;
+
 /**
  * The LLM behind draft extraction. One stateless request per call (retries send a fresh request
  * with the previous errors in the prompt, rather than replaying history). Implemented by {@link
@@ -10,7 +12,13 @@ public interface InvoiceDraftModel {
   /** False when no API key is configured; the endpoint then answers 503. */
   boolean isConfigured();
 
-  Reply complete(String system, String user);
+  /**
+   * One request to the model.
+   *
+   * @param timeout the longest this call may take in total, including any retries the
+   *     implementation does on its own; it is the time left of the caller's overall budget
+   */
+  Reply complete(String system, String user, Duration timeout);
 
   /**
    * @param text the model's text output (expected to be JSON), possibly empty
