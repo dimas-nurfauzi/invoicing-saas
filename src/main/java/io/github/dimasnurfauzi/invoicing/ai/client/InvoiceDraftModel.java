@@ -5,11 +5,12 @@ import java.time.Duration;
 /**
  * The LLM behind draft extraction. One stateless request per call (retries send a fresh request
  * with the previous errors in the prompt, rather than replaying history). Implemented by {@link
- * ClaudeInvoiceDraftModel}; tests replace it with a scripted fake.
+ * ClaudeInvoiceDraftModel} and {@link OllamaInvoiceDraftModel}, picked by {@code app.ai.provider};
+ * tests replace it with a scripted fake.
  */
 public interface InvoiceDraftModel {
 
-  /** False when no API key is configured; the endpoint then answers 503. */
+  /** False when the provider isn't set up (no API key / no URL); the endpoint then answers 503. */
   boolean isConfigured();
 
   /**
