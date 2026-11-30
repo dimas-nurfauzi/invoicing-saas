@@ -10,6 +10,7 @@ import io.github.dimasnurfauzi.invoicing.ai.dto.ExtractedDraft;
 import io.github.dimasnurfauzi.invoicing.ai.exception.AiInvalidOutputException;
 import io.github.dimasnurfauzi.invoicing.ai.exception.AiNotConfiguredException;
 import io.github.dimasnurfauzi.invoicing.ai.exception.AiRefusedException;
+import io.github.dimasnurfauzi.invoicing.ai.exception.AiTimeoutException;
 import io.github.dimasnurfauzi.invoicing.customer.entity.Customer;
 import io.github.dimasnurfauzi.invoicing.customer.repository.CustomerRepository;
 import io.github.dimasnurfauzi.invoicing.invoice.domain.InvoiceCalculator;
@@ -17,6 +18,7 @@ import io.github.dimasnurfauzi.invoicing.invoice.dto.InvoiceRequest;
 import io.github.dimasnurfauzi.invoicing.invoice.service.InvoiceService;
 import java.math.BigDecimal;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
@@ -32,6 +34,9 @@ import org.springframework.stereotype.Service;
  * line rules as manual entry). A failed attempt is retried with the errors in the prompt, at most
  * {@code app.ai.max-attempts} times in total (default 3); then 502.
  *
+ * <p>All attempts share one time budget ({@code app.ai.total-timeout}, default 90 s): each model
+ * call gets at most the time that is left, and no new attempt starts once it is spent (504).
+ *
  * <p>The customer name is matched locally against the caller's tenant (tenant-filtered query);
  * customer data is never sent to the model. The request text is never logged.
  */
@@ -39,6 +44,10 @@ import org.springframework.stereotype.Service;
 public class AiDraftService {
 
   static final int DEFAULT_DUE_DAYS = 30;
+
+  /** Not worth starting a model call with less time than this left. */
+  static final Duration MIN_CALL_TIME = Duration.ofSeconds(1);
+
   static final ZoneId BUSINESS_ZONE = ZoneId.of("Asia/Jakarta");
 
   private static final Logger log = LoggerFactory.getLogger(AiDraftService.class);
@@ -73,11 +82,20 @@ public class AiDraftService {
       throw new AiNotConfiguredException();
     }
     LocalDate today = LocalDate.now(clock);
+    long deadline = System.nanoTime() + props.totalTimeout().toNanos();
     List<String> previousErrors = List.of();
     for (int attempt = 1; attempt <= props.maxAttempts(); attempt++) {
+      Duration left = Duration.ofNanos(deadline - System.nanoTime());
+      if (left.compareTo(MIN_CALL_TIME) < 0) {
+        log.info("AI draft stopped before attempt {}: time budget spent", attempt);
+        throw new AiTimeoutException(props.totalTimeout());
+      }
+      Duration callTimeout = left.compareTo(props.timeout()) < 0 ? left : props.timeout();
       InvoiceDraftModel.Reply reply =
           model.complete(
-              InvoiceDraftPrompt.SYSTEM, InvoiceDraftPrompt.user(text, today, previousErrors));
+              InvoiceDraftPrompt.SYSTEM,
+              InvoiceDraftPrompt.user(text, today, previousErrors),
+              callTimeout);
       log.info(
           "AI draft attempt {}: {} chars in, {} input / {} output tokens, refused={}, truncated={}",
           attempt,

@@ -7,6 +7,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.test.web.server.LocalManagementPort;
+import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -19,6 +21,10 @@ class InvoicingApplicationTests {
 
   @Autowired TestRestTemplate rest;
 
+  @LocalServerPort int port;
+
+  @LocalManagementPort int managementPort;
+
   @Autowired Flyway flyway;
 
   @Test
@@ -29,19 +35,41 @@ class InvoicingApplicationTests {
   }
 
   @Test
-  void healthEndpointIsUp() {
-    ResponseEntity<String> response = rest.getForEntity("/actuator/health", String.class);
+  void probesArePublicOnTheMainPort() {
+    for (String probe : new String[] {"/livez", "/readyz"}) {
+      ResponseEntity<String> response = rest.getForEntity(probe, String.class);
 
-    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-    assertThat(response.getBody()).contains("\"status\":\"UP\"");
+      assertThat(response.getStatusCode()).as(probe).isEqualTo(HttpStatus.OK);
+      assertThat(response.getBody()).as(probe).contains("\"status\":\"UP\"");
+    }
   }
 
   @Test
-  void otherActuatorEndpointsRequireAuthentication() {
-    assertThat(rest.getForEntity("/actuator/info", String.class).getStatusCode())
-        .isEqualTo(HttpStatus.UNAUTHORIZED);
-    assertThat(rest.getForEntity("/actuator/prometheus", String.class).getStatusCode())
-        .isEqualTo(HttpStatus.UNAUTHORIZED);
+  void actuatorIsNotOnTheMainPort() {
+    // Metrics used to be readable by any logged-in tenant user on the public port.
+    for (String path :
+        new String[] {"/actuator/prometheus", "/actuator/info", "/actuator/health"}) {
+      assertThat(rest.getForEntity(path, String.class).getStatusCode())
+          .as(path)
+          .isEqualTo(HttpStatus.NOT_FOUND);
+    }
+  }
+
+  @Test
+  void actuatorIsOnTheManagementPortWithoutAToken() {
+    // The management port is never published or proxied; Prometheus scrapes it internally.
+    TestRestTemplate management = new TestRestTemplate();
+    String base = "http://localhost:" + managementPort;
+
+    ResponseEntity<String> health =
+        management.getForEntity(base + "/actuator/health", String.class);
+    // info needed a token before; now it doesn't. (/actuator/prometheus is 404 in tests:
+    // @SpringBootTest turns metrics export off unless @AutoConfigureObservability is used.)
+    ResponseEntity<String> info = management.getForEntity(base + "/actuator/info", String.class);
+
+    assertThat(managementPort).isNotEqualTo(port);
+    assertThat(health.getStatusCode()).isEqualTo(HttpStatus.OK);
+    assertThat(info.getStatusCode()).isEqualTo(HttpStatus.OK);
   }
 
   @Test

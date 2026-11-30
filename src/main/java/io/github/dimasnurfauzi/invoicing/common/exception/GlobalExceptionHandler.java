@@ -3,6 +3,7 @@ package io.github.dimasnurfauzi.invoicing.common.exception;
 import io.github.dimasnurfauzi.invoicing.ai.exception.AiInvalidOutputException;
 import io.github.dimasnurfauzi.invoicing.ai.exception.AiNotConfiguredException;
 import io.github.dimasnurfauzi.invoicing.ai.exception.AiRefusedException;
+import io.github.dimasnurfauzi.invoicing.ai.exception.AiTimeoutException;
 import io.github.dimasnurfauzi.invoicing.ai.exception.AiUnavailableException;
 import io.github.dimasnurfauzi.invoicing.auth.exception.InvalidCredentialsException;
 import org.springframework.http.HttpStatus;
@@ -46,6 +47,11 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
   @ExceptionHandler({AiNotConfiguredException.class, AiUnavailableException.class})
   ProblemDetail handleAiUnavailable(RuntimeException e) {
     return ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE, e.getMessage());
+  }
+
+  @ExceptionHandler(AiTimeoutException.class)
+  ProblemDetail handleAiTimeout(AiTimeoutException e) {
+    return ProblemDetail.forStatusAndDetail(HttpStatus.GATEWAY_TIMEOUT, e.getMessage());
   }
 
   @ExceptionHandler(AiRefusedException.class)

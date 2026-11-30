@@ -7,6 +7,7 @@ import io.github.dimasnurfauzi.invoicing.ai.client.InvoiceDraftModel.Reply;
 import io.github.dimasnurfauzi.invoicing.support.ScriptedInvoiceDraftModel;
 import io.github.dimasnurfauzi.invoicing.support.TestTenants;
 import io.github.dimasnurfauzi.invoicing.support.TestTenants.TenantSession;
+import java.time.Duration;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -159,6 +160,18 @@ class AiDraftTests {
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_GATEWAY);
     assertThat(response.getBody()).contains("after 3 attempts");
     assertThat(model.userPrompts()).hasSize(3);
+  }
+
+  @Test
+  void everyModelCallGetsATimeoutWithinTheTotalBudget() {
+    model.reply(Reply.ofText(VALID));
+
+    assertThat(draft(REQUEST).getStatusCode()).isEqualTo(HttpStatus.OK);
+
+    // Defaults: 60 s per call, 90 s in total.
+    assertThat(model.timeouts())
+        .singleElement()
+        .satisfies(t -> assertThat(t).isPositive().isLessThanOrEqualTo(Duration.ofSeconds(60)));
   }
 
   @Test

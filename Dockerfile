@@ -29,11 +29,11 @@ COPY --from=build /workspace/target/extracted/snapshot-dependencies/ ./
 COPY --from=build /workspace/target/extracted/application/ ./
 
 USER app
-EXPOSE 8080
+EXPOSE 8080 8081
 
 # Size the heap from the container's memory limit, not the host's.
 ENV JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=75 -XX:+ExitOnOutOfMemoryError"
 
 # No HEALTHCHECK: the runtime image has no curl. Platforms probe
-# /actuator/health/liveness and /actuator/health/readiness over HTTP instead.
+# /livez and /readyz on 8080 over HTTP instead (actuator itself is on 8081, internal only).
 ENTRYPOINT ["java", "org.springframework.boot.loader.launch.JarLauncher"]
