@@ -1,8 +1,11 @@
 package io.github.dimasnurfauzi.invoicing.ai.client;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.ObjectReader;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.github.dimasnurfauzi.invoicing.ai.config.OllamaProperties;
 import io.github.dimasnurfauzi.invoicing.ai.exception.AiNotConfiguredException;
 import io.github.dimasnurfauzi.invoicing.ai.exception.AiUnavailableException;
@@ -28,6 +31,11 @@ import org.springframework.stereotype.Component;
  *   <li>{@code POST /api/chat}, non-streaming, temperature 0 (same input, same output);
  *   <li>{@code format} = the draft JSON schema, so Ollama constrains the output to that shape. The
  *       values are still untrusted: the caller re-validates everything;
+ *   <li>one difference: the line amounts are typed {@code number} in what Ollama gets, not {@code
+ *       string}. Forcing a quote before a number made small models emit words ("Yes", "bytes") in
+ *       those fields (0% valid drafts for qwen2.5:3b, see docs/ai-evaluation.md). The numbers are
+ *       read back as exact decimals and turned into the strings the shared schema expects, so
+ *       nothing downstream changes and no precision is lost;
  *   <li>the caller's timeout is the request timeout; no retries here (the service decides).
  * </ul>
  *
@@ -39,16 +47,24 @@ public class OllamaInvoiceDraftModel implements InvoiceDraftModel {
 
   static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(5);
 
+  /** Line fields that are decimals in strings in the shared schema; numbers for Ollama. */
+  static final List<String> NUMERIC_LINE_FIELDS =
+      List.of("quantity", "unitPrice", "discountPercent", "taxRatePercent");
+
   private final OllamaProperties props;
   private final Map<String, Object> schema;
   private final ObjectMapper objectMapper;
+  private final ObjectReader exactReader;
   private final HttpClient http;
 
   public OllamaInvoiceDraftModel(
       OllamaProperties props, InvoiceDraftSchema schema, ObjectMapper objectMapper) {
     this.props = props;
-    this.schema = schema.asMap();
+    this.schema = withNumericLineFields(schema.asMap(), objectMapper);
     this.objectMapper = objectMapper;
+    // Read model numbers as BigDecimal, never double: 0.1 stays 0.1, 1250000000 stays exact.
+    this.exactReader =
+        objectMapper.reader().with(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS);
     this.http = HttpClient.newBuilder().connectTimeout(CONNECT_TIMEOUT).build();
   }
 
@@ -102,6 +118,55 @@ public class OllamaInvoiceDraftModel implements InvoiceDraftModel {
     }
   }
 
+  /** A copy of the schema with the numeric line fields typed {@code number}. */
+  @SuppressWarnings("unchecked")
+  static Map<String, Object> withNumericLineFields(
+      Map<String, Object> schema, ObjectMapper objectMapper) {
+    Map<String, Object> copy = objectMapper.convertValue(schema, Map.class);
+    Map<String, Object> lineProperties =
+        (Map<String, Object>)
+            ((Map<String, Object>)
+                    ((Map<String, Object>)
+                            ((Map<String, Object>) copy.get("properties")).get("lines"))
+                        .get("items"))
+                .get("properties");
+    for (String field : NUMERIC_LINE_FIELDS) {
+      ((Map<String, Object>) lineProperties.get(field)).put("type", "number");
+    }
+    return copy;
+  }
+
+  /**
+   * Turns numeric line fields back into plain decimal strings, as the shared schema expects. Text
+   * that isn't JSON is returned unchanged: the caller reports it as invalid output.
+   */
+  String numbersToStrings(String content) {
+    JsonNode root;
+    try {
+      root = exactReader.readTree(content);
+    } catch (JsonProcessingException e) {
+      return content;
+    }
+    if (root == null || !root.path("lines").isArray()) {
+      return content;
+    }
+    for (JsonNode line : root.path("lines")) {
+      if (line instanceof ObjectNode object) {
+        for (String field : NUMERIC_LINE_FIELDS) {
+          JsonNode value = object.get(field);
+          if (value != null && value.isNumber()) {
+            object.put(field, value.decimalValue().toPlainString());
+          }
+        }
+      }
+    }
+    try {
+      return objectMapper.writeValueAsString(root);
+    } catch (JsonProcessingException e) {
+      return content;
+    }
+  }
+
   Reply reply(String responseBody) {
     JsonNode json;
     try {
@@ -109,7 +174,7 @@ public class OllamaInvoiceDraftModel implements InvoiceDraftModel {
     } catch (JsonProcessingException e) {
       throw new AiUnavailableException(e);
     }
-    String text = json.path("message").path("content").asText("");
+    String text = numbersToStrings(json.path("message").path("content").asText(""));
     // "length" = hit the token limit (num_predict / context): the JSON is cut off.
     boolean truncated = "length".equals(json.path("done_reason").asText(""));
     return new Reply(

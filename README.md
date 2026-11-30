@@ -172,7 +172,7 @@ All configuration is environment variables (documented in
 | `AI_PROVIDER` | `claude` | `claude` (Claude API) or `ollama` (local model, nothing leaves the server) |
 | `ANTHROPIC_API_KEY` | empty | Enables AI drafts with Claude (503 without it) |
 | `AI_MODEL`, `AI_EFFORT` | `claude-opus-5-5`, `low` | Claude model and effort |
-| `OLLAMA_BASE_URL`, `OLLAMA_MODEL` | `http://localhost:11434`, `qwen2.5:1.5b` | Ollama server and model (`AI_PROVIDER=ollama`) |
+| `OLLAMA_BASE_URL`, `OLLAMA_MODEL` | `http://localhost:11434`, `qwen2.5:3b` | Ollama server and model (`AI_PROVIDER=ollama`); model chosen in [docs/ai-evaluation.md](docs/ai-evaluation.md) |
 | `AI_TOTAL_TIMEOUT` | `90s` | Longest one AI draft may take, all attempts included (then 504) |
 | `MANAGEMENT_PORT` | `8081` | Actuator (metrics, info, health); never expose it. Probes stay on the main port: `/livez`, `/readyz` |
 | `SPRINGDOC_ENABLED` | `true` | Swagger UI / OpenAPI spec; set `false` in production |
