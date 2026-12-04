@@ -53,7 +53,7 @@ class CorsTests {
     headers.setOrigin(ALLOWED);
 
     ResponseEntity<String> response =
-        rest.exchange("/actuator/health", HttpMethod.GET, new HttpEntity<>(headers), String.class);
+        rest.exchange("/livez", HttpMethod.GET, new HttpEntity<>(headers), String.class);
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
     assertThat(response.getHeaders().getAccessControlAllowOrigin()).isEqualTo(ALLOWED);
