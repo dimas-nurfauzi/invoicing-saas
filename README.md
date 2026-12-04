@@ -208,6 +208,13 @@ attempts), then 502. The customer is matched locally by exact name within the
 tenant. The result has the shape of `POST /api/invoices`, so saving goes through
 the normal validation. Tests replace the model with a scripted fake.
 
+**What leaves the server.** With `AI_PROVIDER=claude` the pasted text goes to
+the Claude API, and it can contain a customer's name (personal data). With
+`AI_PROVIDER=ollama` it goes to a local model and nothing leaves the server.
+Which data may go where, and what AI may decide, follows the
+[AI use policy](https://github.com/dimas-nurfauzi/royalty-statement-automation/blob/main/docs/ai-policy.md)
+shared with the royalty case study.
+
 **Platform admin and support access.** The SaaS operator has its own account
 table, login and token (`scope=platform`, no `tenant_id`) on a separate security
 chain; tenant and platform tokens can't cross. Suspending a tenant blocks login
@@ -292,7 +299,9 @@ Deliberately out of the MVP:
 - No optimistic locking on customer edits (last write wins).
 - Single region, single instance assumed for the overdue job (safe but redundant
   if several instances run it).
-- The AI feature has only been tested against a scripted model in CI.
+- CI tests the AI feature against a scripted model; local models are measured
+  separately in [docs/ai-evaluation.md](docs/ai-evaluation.md). There is no
+  stored record yet of AI drafts and who accepted them (see the AI use policy).
 
 Next: deployment with a public demo, then a TypeScript frontend (React + Vite)
 focused on the AI draft review flow.
