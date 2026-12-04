@@ -175,6 +175,7 @@ All configuration is environment variables (documented in
 | `OLLAMA_BASE_URL`, `OLLAMA_MODEL` | `http://localhost:11434`, `qwen2.5:3b` | Ollama server and model (`AI_PROVIDER=ollama`); model chosen in [docs/ai-evaluation.md](docs/ai-evaluation.md) |
 | `AI_TOTAL_TIMEOUT` | `90s` | Longest one AI draft may take, all attempts included (then 504) |
 | `MANAGEMENT_PORT` | `8081` | Actuator (metrics, info, health); never expose it. Probes stay on the main port: `/livez`, `/readyz` |
+| `CORS_ALLOWED_ORIGINS` | empty (off) | Exact browser origins allowed to call the tenant API, comma-separated (e.g. `http://localhost:5173`); never wildcards; platform API excluded |
 | `SPRINGDOC_ENABLED` | `true` | Swagger UI / OpenAPI spec; set `false` in production |
 
 ## How it works
